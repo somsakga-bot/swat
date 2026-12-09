@@ -53,7 +53,7 @@
   .fab{position:fixed;right:12px;z-index:20;width:48px;height:48px;border-radius:50%;
     background:var(--card);border:1px solid var(--line);color:#fff;font-size:20px;
     display:flex;align-items:center;justify-content:center;box-shadow:0 4px 12px rgba(0,0,0,.4);}
-  #fabMe{bottom:220px;} #fabAll{bottom:164px;}
+  #fabMe{bottom:220px;} #fabAll{bottom:164px;} #fabTrail{bottom:276px;}
 
   /* ---------- แผงสถานะ/รายชื่อด้านล่าง ---------- */
   #panel{position:fixed;left:0;right:0;bottom:0;z-index:20;background:var(--card);
@@ -122,6 +122,7 @@
 
 <div id="sosBanner"></div>
 
+<button class="fab" id="fabTrail" title="เปิด/ปิดเส้นทางที่ผ่าน">〽️</button>
 <button class="fab" id="fabMe" title="ไปที่ตำแหน่งฉัน">🎯</button>
 <button class="fab" id="fabAll" title="ดูทุกนาย">👥</button>
 
@@ -148,6 +149,7 @@ let me = { name:'', code:'', status:'ปกติ', lat:null, lng:null, accuracy
 let map, markers = {}, myMarker = null;
 let lastSeenSos = {};        // กันเตือน SOS ซ้ำ
 let followMe = true;
+let tracks = {}, trails = {}, showTrails = true;   // เส้นทางที่เคลื่อนที่ผ่าน
 const COLORS = ['#e53935','#1e88e5','#43a047','#fb8c00','#8e24aa','#00897b',
                 '#3949ab','#c0ca33','#d81b60','#00acc1','#6d4c41','#546e7a'];
 
@@ -238,11 +240,14 @@ function render(data){
     const isSos = (m.status === 'ฉุกเฉิน') && !stale;
     if(!stale) online++;
 
-    const color = COLORS[i % COLORS.length];
+    const trailColor = COLORS[i % COLORS.length];
     const initial = (m.name.replace(/[^ก-๙A-Za-z0-9]/g,'')[0] || '•');
 
-    // --- หมุด ---
-    const pinColor = stale ? '#6b7280' : (isSos ? '#d32f2f' : color);
+    // --- สีหมุดตามสถานะ: เขียว=ปกติ เหลือง=ระวัง แดง=SOS เทา=ขาดการติดต่อ ---
+    let pinColor = '#00c853';                 // เขียวสด = ปกติ/ออนไลน์
+    if(stale)                     pinColor = '#6b7280';   // เทา = ขาดการติดต่อ
+    else if(m.status==='ฉุกเฉิน') pinColor = '#d32f2f';   // แดง = SOS
+    else if(m.status==='ระวัง')   pinColor = '#ffb300';   // เหลือง = ระวัง
     const html =
       '<div class="marker '+(isSos?'sosM':'')+'">' +
         '<div class="pin '+(isMe?'me-ring':'')+'" style="background:'+pinColor+'"><b>'+initial+'</b></div>' +
@@ -254,6 +259,22 @@ function render(data){
       markers[m.name].setLatLng([m.lat, m.lng]).setIcon(icon);
     }else{
       markers[m.name] = L.marker([m.lat, m.lng], {icon}).addTo(map);
+    }
+
+    // --- เส้นทางที่เคลื่อนที่ผ่าน (บันทึกจุดเมื่อขยับเกิน ~8 ม.) ---
+    if(!tracks[m.name]) tracks[m.name] = [];
+    const tk = tracks[m.name];
+    const last = tk[tk.length-1];
+    if(!stale && (!last || distance(last.lat,last.lng,m.lat,m.lng) > 8)){
+      tk.push({lat:m.lat, lng:m.lng});
+      if(tk.length > 200) tk.shift();   // เก็บเส้นทางย้อนหลังสูงสุด 200 จุด
+    }
+    if(showTrails && tk.length > 1){
+      const pts = tk.map(p=>[p.lat,p.lng]);
+      if(trails[m.name]) trails[m.name].setLatLngs(pts);
+      else trails[m.name] = L.polyline(pts, {color:trailColor, weight:3, opacity:.7}).addTo(map);
+    }else if(trails[m.name]){
+      map.removeLayer(trails[m.name]); delete trails[m.name];
     }
 
     // --- เตือน SOS (เฉพาะคนอื่น และเฉพาะครั้งแรก) ---
@@ -283,7 +304,11 @@ function render(data){
 
   // ลบหมุดคนที่ออกไปแล้ว
   Object.keys(markers).forEach(n=>{
-    if(!seen[n]){ map.removeLayer(markers[n]); delete markers[n]; }
+    if(!seen[n]){
+      map.removeLayer(markers[n]); delete markers[n];
+      if(trails[n]){ map.removeLayer(trails[n]); delete trails[n]; }
+      delete tracks[n];
+    }
   });
 
   document.getElementById('onlineCount').textContent = online;
@@ -330,6 +355,13 @@ document.getElementById('fabAll').onclick = ()=>{
   followMe=false;
   const pts = Object.values(markers).map(mk=>mk.getLatLng());
   if(pts.length) map.fitBounds(L.latLngBounds(pts).pad(0.3));
+};
+document.getElementById('fabTrail').onclick = (e)=>{
+  showTrails = !showTrails;
+  e.currentTarget.style.opacity = showTrails ? '1' : '.45';
+  if(!showTrails){
+    Object.keys(trails).forEach(n=>{ map.removeLayer(trails[n]); delete trails[n]; });
+  }
 };
 
 /* ---------- กันหน้าจอดับ ---------- */
