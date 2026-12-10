@@ -4,7 +4,7 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
 <meta name="theme-color" content="#0b2545" />
-<title>แผนที่ปฏิบัติการพิเศษ</title>
+<title>แผนที่ตำแหน่งสดชุดปฏิบัติการ</title>
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css" />
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <style>
@@ -143,13 +143,15 @@
 <!-- หน้าเข้าสู่ระบบ -->
 <div id="login">
   <div class="box">
-    <h1>🛰️ แผนที่ปฏิบัติการพิเศษ</h1>
+    <h1>🛰️ แผนที่ตำแหน่งสดชุดปฏิบัติการ</h1>
     <p>ระบบติดตามตำแหน่งสมาชิกแบบเรียลไทม์</p>
-    <label>รหัสเข้าใช้งาน</label>
-    <input id="inCode" type="tel" inputmode="numeric" placeholder="กรอกรหัส 6 หลัก" autocomplete="off" />
-    <label>ชื่อ / นามเรียกขานของคุณ</label>
-    <input id="inName" type="text" placeholder="เช่น หัวหน้าชุด, นาย 1, สมชาย" autocomplete="off" />
-    <button class="btn" id="btnJoin">เข้าร่วมภารกิจ</button>
+    <form id="loginForm">
+      <label>รหัสเข้าใช้งาน</label>
+      <input id="inCode" type="tel" inputmode="numeric" enterkeyhint="next" placeholder="กรอกรหัส 6 หลัก" autocomplete="off" />
+      <label>ชื่อ / นามเรียกขานของคุณ</label>
+      <input id="inName" type="text" enterkeyhint="go" placeholder="เช่น หัวหน้าชุด, นาย 1, สมชาย" autocomplete="off" />
+      <button class="btn" id="btnJoin" type="submit">เข้าร่วมภารกิจ</button>
+    </form>
     <div class="err" id="loginErr"></div>
     <div class="hint">
       • ต้องอนุญาตให้เข้าถึง “ตำแหน่ง/GPS” เมื่อระบบถาม<br/>
@@ -248,14 +250,14 @@
 /* ======================================================================
    ตั้งค่า — วาง URL แอปเว็บจาก Apps Script ตรงนี้ (ลงท้ายด้วย /exec)
    ====================================================================== */
-const API_URL = 'https://script.google.com/macros/s/AKfycbwHttStEviWsi7_c4IoiBmdXC8AFLMJyJZ2hvcU0tq2V_SgUeLcs1IT_t0k00LYJQ/exec';   // <<< แก้ตรงนี้
+const API_URL = 'วาง_URL_แอปเว็บของคุณที่นี่';   // <<< แก้ตรงนี้
 const INTERVAL   = 5000;    // ส่ง/ดึงตำแหน่งทุกกี่มิลลิวินาที
 const STALE_MS   = 30000;   // เกินกี่มิลลิวินาทีถือว่าขาดการติดต่อ
 
 /* ---------- ตัวแปรสถานะ ---------- */
 let me = { name:'', code:'', status:'ปกติ', lat:null, lng:null, accuracy:0 };
 let map, markers = {}, myMarker = null;
-let sosAck = {}, shownSos = [], sosVibTimer = null;   // สถานะแจ้งเตือนขอกำลัง
+let sosAck = {}, shownSos = [], sosVibTimer = null, sysNotified = {};   // สถานะแจ้งเตือนขอกำลัง
 let followMe = true;
 let tracks = {}, trails = {}, showTrails = true;   // เส้นทางที่เคลื่อนที่ผ่าน
 let loopTimer = null;
@@ -269,8 +271,12 @@ const COLORS = ['#e53935','#1e88e5','#43a047','#fb8c00','#8e24aa','#00897b',
                 '#3949ab','#c0ca33','#d81b60','#00acc1','#6d4c41','#546e7a'];
 
 /* ---------- เริ่มทำงานเมื่อกดเข้าร่วม ---------- */
-document.getElementById('btnJoin').onclick = join;
-document.getElementById('inName').addEventListener('keydown', e=>{ if(e.key==='Enter') join(); });
+// กดปุ่มเข้าร่วม หรือ Enter/Go บนคีย์บอร์ด → เข้าร่วมภารกิจ
+document.getElementById('loginForm').addEventListener('submit', e=>{ e.preventDefault(); join(); });
+// Enter/ลูกศรที่ช่องรหัส → ย้ายไปช่องชื่อ (ยังไม่ส่ง)
+document.getElementById('inCode').addEventListener('keydown', e=>{
+  if(e.key === 'Enter'){ e.preventDefault(); document.getElementById('inName').focus(); }
+});
 
 function join(){
   const code = document.getElementById('inCode').value.trim();
@@ -288,12 +294,14 @@ function join(){
   initMap();
   startGPS();
   keepAwake();
+  // ขอสิทธิ์แจ้งเตือนระบบ (ใช้ปลุกหน้าจอเมื่อมีคนขอกำลัง)
+  if('Notification' in window && Notification.permission === 'default'){
+    try{ Notification.requestPermission(); }catch(e){}
+  }
+
   loop();
   loopTimer = setInterval(loop, INTERVAL);
-  window.addEventListener('beforeunload', ()=>{
-    navigator.sendBeacon && navigator.sendBeacon(API_URL,
-      JSON.stringify({action:'leave', code:me.code, name:me.name}));
-  });
+  // หมายเหตุ: ไม่ส่ง "ออกจากภารกิจ" อัตโนมัติเมื่อปิด/พับจอ — ต้องกดปุ่มออกเท่านั้น
 }
 
 /* ---------- แผนที่ ---------- */
@@ -535,8 +543,9 @@ function render(data){
 
 /* ---------- แจ้งเตือนผู้ขอกำลัง: จอกระพริบ + สั่นต่อเนื่อง ---------- */
 function handleSos(sosNames){
-  // ล้าง "รับทราบ" ของคนที่เลิกขอกำลังแล้ว เพื่อให้ครั้งหน้าเตือนใหม่
+  // ล้างสถานะของคนที่เลิกขอกำลังแล้ว เพื่อให้ครั้งหน้าเตือนใหม่
   Object.keys(sosAck).forEach(n=>{ if(sosNames.indexOf(n) < 0) delete sosAck[n]; });
+  Object.keys(sysNotified).forEach(n=>{ if(sosNames.indexOf(n) < 0) delete sysNotified[n]; });
 
   const pending = sosNames.filter(n=> !sosAck[n]);   // ยังไม่กดรับทราบ
   const overlay = document.getElementById('sosOverlay');
@@ -549,12 +558,27 @@ function handleSos(sosNames){
     overlay.classList.add('show');
     banner.style.display = 'block';
     banner.textContent = '🚨 ' + names + ' ขอกำลังสนับสนุน / SOS';
+    // แจ้งเตือนระบบ (ปลุกหน้าจอที่ล็อก/พับไว้) — ครั้งเดียวต่อผู้ขอกำลังหนึ่งราย
+    pending.forEach(n=>{ if(!sysNotified[n]){ sysNotified[n] = true; sysNotify(n); } });
     startVib();
   }else{
     overlay.classList.remove('show');
     banner.style.display = 'none';
     stopVib();
   }
+}
+function sysNotify(name){
+  try{
+    if('Notification' in window && Notification.permission === 'granted'){
+      const n = new Notification('🚨 ขอกำลังสนับสนุน / SOS', {
+        body: name + ' กำลังขอกำลังสนับสนุน แตะเพื่อเปิดแผนที่',
+        requireInteraction: true,          // ค้างไว้จนกว่าจะแตะ
+        vibrate: [500,200,500,200,500],
+        tag: 'sos-' + name
+      });
+      n.onclick = ()=>{ window.focus(); n.close(); };
+    }
+  }catch(e){}
 }
 function startVib(){
   if(sosVibTimer) return;                 // สั่น/เตือนอยู่แล้ว
@@ -774,7 +798,10 @@ async function keepAwake(){
   try{
     let wl = await navigator.wakeLock.request('screen');
     document.addEventListener('visibilitychange', async ()=>{
-      if(document.visibilityState==='visible'){ try{ wl = await navigator.wakeLock.request('screen'); }catch(e){} }
+      if(document.visibilityState==='visible'){
+        try{ wl = await navigator.wakeLock.request('screen'); }catch(e){}
+        loop();   // กลับมาที่แอป → อัปเดตตำแหน่ง/ตรวจการเตือนทันที
+      }
     });
   }catch(e){}
 }
