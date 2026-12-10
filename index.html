@@ -4,7 +4,7 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
 <meta name="theme-color" content="#0b2545" />
-<title>แผนที่ปฏิบัติการพิเศษ</title>
+<title>แผนที่ตำแหน่งสดชุดปฏิบัติการ</title>
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css" />
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <style>
@@ -142,7 +142,7 @@
 <!-- หน้าเข้าสู่ระบบ -->
 <div id="login">
   <div class="box">
-    <h1>🛰️ แผนที่ปฏิบัติการพิเศษ</h1>
+    <h1>🛰️ แผนที่ตำแหน่งสดชุดปฏิบัติการ</h1>
     <p>ระบบติดตามตำแหน่งสมาชิกแบบเรียลไทม์</p>
     <label>รหัสเข้าใช้งาน</label>
     <input id="inCode" type="tel" inputmode="numeric" placeholder="กรอกรหัส 6 หลัก" autocomplete="off" />
@@ -246,7 +246,7 @@
 /* ======================================================================
    ตั้งค่า — วาง URL แอปเว็บจาก Apps Script ตรงนี้ (ลงท้ายด้วย /exec)
    ====================================================================== */
-const API_URL = 'https://script.google.com/macros/s/AKfycbyvB254vfCv6DYxA9qZ86druSCs2cd2c3pnLchQwqaQi3XIpcAVRO4Aes0P7bZ4oDNF/exec';   // <<< แก้ตรงนี้
+const API_URL = 'วาง_URL_แอปเว็บของคุณที่นี่';   // <<< แก้ตรงนี้
 const INTERVAL   = 5000;    // ส่ง/ดึงตำแหน่งทุกกี่มิลลิวินาที
 const STALE_MS   = 30000;   // เกินกี่มิลลิวินาทีถือว่าขาดการติดต่อ
 
@@ -339,8 +339,11 @@ async function loop(){
       });
       data = await res.json();
     }else{
-      // ยังไม่มี GPS ของเรา → ขอดูตำแหน่งเพื่อนไปก่อน
-      const res = await fetch(API_URL + '?action=list&code=' + encodeURIComponent(me.code));
+      // ยังไม่มี GPS ของเรา → ลงทะเบียนชื่อเข้าระบบ (ให้ปรากฏในรายการ/แผนที่ทันที) แล้วรับข้อมูลทุกนาย
+      const res = await fetch(API_URL, {
+        method:'POST', headers:{'Content-Type':'text/plain;charset=utf-8'},
+        body: JSON.stringify({ action:'register', code:me.code, name:me.name, status:me.status })
+      });
       data = await res.json();
     }
     if(data && data.ok){ setNet(true); render(data); }
@@ -375,6 +378,7 @@ function render(data){
     const stale = age > STALE_MS;
     const isMe = (m.name === me.name);
     const isSos = (m.status === 'ฉุกเฉิน') && !stale;
+    const hasLoc = (m.lat != null && m.lng != null && isFinite(m.lat) && isFinite(m.lng));
     if(!stale) online++;
 
     const trailColor = COLORS[i % COLORS.length];
@@ -385,70 +389,77 @@ function render(data){
     if(stale)                     pinColor = '#6b7280';   // เทา = ขาดการติดต่อ
     else if(m.status==='ฉุกเฉิน') pinColor = '#d32f2f';   // แดง = SOS
     else if(m.status==='ระวัง')   pinColor = '#ffb300';   // เหลือง = ระวัง
-    // ระยะ + ทิศของสมาชิกเทียบกับเป้าหมาย/จุดนัดพบ (ทิศ = สมาชิกอยู่ทิศใดของเป้าหมาย)
+
+    // ระยะ/ทิศเทียบเป้าหมาย และการวาดหมุด/เส้นทาง ทำเฉพาะเมื่อมีพิกัดแล้ว
     let toTgt = '';
-    if(refWp){
-      const dm = distance(refWp.lat, refWp.lng, m.lat, m.lng);
-      const br = bearing(refWp.lat, refWp.lng, m.lat, m.lng);
-      toTgt = Math.round(dm) + 'ม. ' + dir8(br);
-    }
+    if(hasLoc){
+      if(refWp){
+        const dm = distance(refWp.lat, refWp.lng, m.lat, m.lng);
+        toTgt = Math.round(dm) + 'ม. ' + dir8(bearing(refWp.lat, refWp.lng, m.lat, m.lng));
+      }
+      const html =
+        '<div class="marker '+(isSos?'sosM':'')+'">' +
+          '<div class="pin '+(isMe?'me-ring':'')+'" style="background:'+pinColor+'"><b>'+initial+'</b></div>' +
+          '<div class="label">'+esc(m.name)+(isMe?' (ฉัน)':'')+'</div>' +
+          (toTgt ? '<div class="sub">◎ '+toTgt+'</div>' : '') +
+        '</div>';
+      const icon = L.divIcon({ html, className:'', iconSize:[26,26], iconAnchor:[13,26] });
+      if(markers[m.name]) markers[m.name].setLatLng([m.lat, m.lng]).setIcon(icon);
+      else markers[m.name] = L.marker([m.lat, m.lng], {icon}).addTo(map);
 
-    const html =
-      '<div class="marker '+(isSos?'sosM':'')+'">' +
-        '<div class="pin '+(isMe?'me-ring':'')+'" style="background:'+pinColor+'"><b>'+initial+'</b></div>' +
-        '<div class="label">'+esc(m.name)+(isMe?' (ฉัน)':'')+'</div>' +
-        (toTgt ? '<div class="sub">◎ '+toTgt+'</div>' : '') +
-      '</div>';
-    const icon = L.divIcon({ html, className:'', iconSize:[26,26], iconAnchor:[13,26] });
-
-    if(markers[m.name]){
-      markers[m.name].setLatLng([m.lat, m.lng]).setIcon(icon);
+      // เส้นทางที่เคลื่อนที่ผ่าน (บันทึกจุดเมื่อขยับเกิน ~8 ม.)
+      if(!tracks[m.name]) tracks[m.name] = [];
+      const tk = tracks[m.name];
+      const last = tk[tk.length-1];
+      if(!stale && (!last || distance(last.lat,last.lng,m.lat,m.lng) > 8)){
+        tk.push({lat:m.lat, lng:m.lng});
+        if(tk.length > 200) tk.shift();
+      }
+      if(showTrails && tk.length > 1){
+        const pts = tk.map(p=>[p.lat,p.lng]);
+        if(trails[m.name]) trails[m.name].setLatLngs(pts);
+        else trails[m.name] = L.polyline(pts, {color:trailColor, weight:3, opacity:.7}).addTo(map);
+      }else if(trails[m.name]){
+        map.removeLayer(trails[m.name]); delete trails[m.name];
+      }
     }else{
-      markers[m.name] = L.marker([m.lat, m.lng], {icon}).addTo(map);
-    }
-
-    // --- เส้นทางที่เคลื่อนที่ผ่าน (บันทึกจุดเมื่อขยับเกิน ~8 ม.) ---
-    if(!tracks[m.name]) tracks[m.name] = [];
-    const tk = tracks[m.name];
-    const last = tk[tk.length-1];
-    if(!stale && (!last || distance(last.lat,last.lng,m.lat,m.lng) > 8)){
-      tk.push({lat:m.lat, lng:m.lng});
-      if(tk.length > 200) tk.shift();   // เก็บเส้นทางย้อนหลังสูงสุด 200 จุด
-    }
-    if(showTrails && tk.length > 1){
-      const pts = tk.map(p=>[p.lat,p.lng]);
-      if(trails[m.name]) trails[m.name].setLatLngs(pts);
-      else trails[m.name] = L.polyline(pts, {color:trailColor, weight:3, opacity:.7}).addTo(map);
-    }else if(trails[m.name]){
-      map.removeLayer(trails[m.name]); delete trails[m.name];
+      // ยังไม่มีพิกัด → เอาหมุด/เส้นทางเดิมออก (ถ้ามี) แต่ยังคงแสดงชื่อในรายการ
+      if(markers[m.name]){ map.removeLayer(markers[m.name]); delete markers[m.name]; }
+      if(trails[m.name]){ map.removeLayer(trails[m.name]); delete trails[m.name]; }
     }
 
     // --- รวบรวมผู้ขอกำลัง (เฉพาะคนอื่น ไม่นับตัวเอง) ---
     if(isSos && !isMe) sosNames.push(m.name);
 
     // --- รายการด้านล่าง ---
-    const dist = (me.lat!=null) ? distance(me.lat, me.lng, m.lat, m.lng) : null;
     let pillClass='ok', pillText='ออนไลน์';
     if(stale){ pillClass='stale'; pillText='ขาดการติดต่อ '+fmtAge(age); }
     else if(m.status==='ฉุกเฉิน'){ pillClass='sos'; pillText='SOS'; }
     else if(m.status==='ระวัง'){ pillClass='warn'; pillText='ระวัง'; }
 
+    let metaLine, tgtLine = '';
+    if(hasLoc){
+      const dist = (me.lat!=null) ? ('ห่างฉัน '+fmtDist(distance(me.lat, me.lng, m.lat, m.lng))+' • ') : '';
+      metaLine = dist + '±' + m.accuracy + ' ม.';
+      if(refWp){
+        const dm = Math.round(distance(refWp.lat, refWp.lng, m.lat, m.lng));
+        const br = dir8(bearing(refWp.lat, refWp.lng, m.lat, m.lng));
+        tgtLine = '<div class="meta" style="color:#8ec5ff">◎ '+esc(refWp.label||refWp.type)+': '+dm+' ม. ทิศ '+br+'</div>';
+      }
+    }else{
+      metaLine = '📡 ยังไม่ระบุตำแหน่ง (รอ GPS)';
+    }
+
     const row = document.createElement('div');
     row.className='mrow';
-    let tgtLine = '';
-    if(refWp){
-      const dm = Math.round(distance(refWp.lat, refWp.lng, m.lat, m.lng));
-      const br = dir8(bearing(refWp.lat, refWp.lng, m.lat, m.lng));
-      tgtLine = '<div class="meta" style="color:#8ec5ff">◎ '+esc(refWp.label||refWp.type)+': '+dm+' ม. ทิศ '+br+'</div>';
-    }
     row.innerHTML =
       '<span class="dot" style="background:'+pinColor+'"></span>' +
       '<div><div class="nm">'+esc(m.name)+(isMe?' <span style="color:#ffd54f">(ฉัน)</span>':'')+'</div>' +
-      '<div class="meta">'+(dist!=null?('ห่างฉัน '+fmtDist(dist)+' • '):'')+'±'+m.accuracy+' ม.</div>' +
+      '<div class="meta">'+metaLine+'</div>' +
       tgtLine + '</div>' +
       '<span class="spacer"></span>' +
       '<span class="pill '+pillClass+'">'+pillText+'</span>';
-    row.onclick = ()=>{ followMe=false; map.setView([m.lat,m.lng], 17); };
+    if(hasLoc) row.onclick = ()=>{ followMe=false; map.setView([m.lat,m.lng], 17); };
     listEl.appendChild(row);
   });
 
