@@ -4,7 +4,7 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
 <meta name="theme-color" content="#0b2545" />
-<title>แผนที่ตำแหน่งสดชุดปฏิบัติการ</title>
+<title>แผนที่ปฏิบัติการพิเศษ</title>
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css" />
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <style>
@@ -143,7 +143,7 @@
 <!-- หน้าเข้าสู่ระบบ -->
 <div id="login">
   <div class="box">
-    <h1>🛰️ แผนที่ตำแหน่งสดชุดปฏิบัติการ</h1>
+    <h1>🛰️ แผนที่ปฏิบัติการพิเศษ</h1>
     <p>ระบบติดตามตำแหน่งสมาชิกแบบเรียลไทม์</p>
     <label>รหัสเข้าใช้งาน</label>
     <input id="inCode" type="tel" inputmode="numeric" placeholder="กรอกรหัส 6 หลัก" autocomplete="off" />
@@ -248,7 +248,7 @@
 /* ======================================================================
    ตั้งค่า — วาง URL แอปเว็บจาก Apps Script ตรงนี้ (ลงท้ายด้วย /exec)
    ====================================================================== */
-const API_URL = 'วาง_URL_แอปเว็บของคุณที่นี่';   // <<< แก้ตรงนี้
+const API_URL = 'https://script.google.com/macros/s/AKfycbwHttStEviWsi7_c4IoiBmdXC8AFLMJyJZ2hvcU0tq2V_SgUeLcs1IT_t0k00LYJQ/exec';   // <<< แก้ตรงนี้
 const INTERVAL   = 5000;    // ส่ง/ดึงตำแหน่งทุกกี่มิลลิวินาที
 const STALE_MS   = 30000;   // เกินกี่มิลลิวินาทีถือว่าขาดการติดต่อ
 
