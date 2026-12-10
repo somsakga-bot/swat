@@ -4,7 +4,7 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
 <meta name="theme-color" content="#0b2545" />
-<title>แผนที่ปฏิบัติการพิเศษ</title>
+<title>แผนที่ตำแหน่งสดชุดปฏิบัติการ</title>
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css" />
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <style>
@@ -48,6 +48,17 @@
     color:#fff;font-weight:800;text-align:center;padding:10px;display:none;letter-spacing:.5px;
     animation:flash 1s infinite;}
   @keyframes flash{50%{background:#8e0000;}}
+
+  /* ---------- จอเตือนเต็มจอเมื่อมีผู้ขอกำลัง ---------- */
+  #sosOverlay{position:fixed;inset:0;z-index:70;display:none;align-items:center;justify-content:center;pointer-events:none;}
+  #sosOverlay.show{display:flex;animation:sosflash .6s steps(1,end) infinite;}
+  @keyframes sosflash{0%{background:rgba(211,47,47,0);}50%{background:rgba(211,47,47,.55);}100%{background:rgba(211,47,47,0);}}
+  #sosOverlay .sosCard{pointer-events:auto;background:#1a0000;border:3px solid #ff5252;border-radius:16px;
+    padding:22px 24px;text-align:center;max-width:300px;box-shadow:0 0 40px rgba(255,0,0,.6);}
+  #sosOverlay .sosIcon{font-size:46px;line-height:1;}
+  #sosOverlay .sosTitle{color:#fff;font-weight:900;font-size:21px;margin:8px 0 4px;}
+  #sosOverlay .sosWho{color:#ffcdd2;font-weight:800;font-size:16px;margin-bottom:16px;word-break:break-word;}
+  #sosOverlay #sosAckBtn{background:#fff;color:#b71c1c;border:none;border-radius:10px;padding:12px 28px;font-size:16px;font-weight:900;}
 
   /* ---------- ปุ่มควบคุมด้านขวา ---------- */
   .fab{position:fixed;right:12px;z-index:20;width:48px;height:48px;border-radius:50%;
@@ -113,6 +124,17 @@
   #toast{position:fixed;top:56%;left:50%;transform:translateX(-50%);z-index:40;
     background:rgba(0,0,0,.85);color:#fff;padding:11px 18px;border-radius:12px;font-size:14px;
     font-weight:700;display:none;max-width:84%;text-align:center;box-shadow:0 4px 14px rgba(0,0,0,.5);}
+
+  /* ---------- แผงผู้ดูแลระบบ ---------- */
+  #adminModal .mbox{max-width:440px;max-height:82vh;display:flex;flex-direction:column;}
+  #adminList{overflow-y:auto;margin-top:10px;flex:1;}
+  .arow{border:1px solid var(--line);border-radius:10px;padding:10px;margin-bottom:10px;background:#0e1a2e;}
+  .atop{display:flex;gap:8px;}
+  .aname{flex:1;min-width:0;padding:9px;border-radius:8px;border:1px solid var(--line);background:#0b1526;color:#fff;font-size:15px;}
+  .asel{padding:9px;border-radius:8px;border:1px solid var(--line);background:#0b1526;color:#fff;font-size:14px;}
+  .abot{display:flex;gap:8px;margin-top:8px;}
+  .asave,.adel{flex:1;padding:10px;border:none;border-radius:8px;color:#fff;font-weight:700;font-size:14px;}
+  .asave{background:#2e7d32;} .adel{background:#d32f2f;}
 </style>
 </head>
 <body>
@@ -133,6 +155,9 @@
       • ใช้ชื่อ/นามเรียกขานไม่ให้ซ้ำกับคนอื่น<br/>
       • เปิดค้างไว้ตลอดภารกิจ หน้าจอจะไม่ดับเอง
     </div>
+    <div style="text-align:center;margin-top:16px;border-top:1px solid #22324d;padding-top:14px">
+      <a id="adminLink" style="color:#8ec5ff;font-size:13px;text-decoration:underline;cursor:pointer">⚙️ เข้าสู่ระบบผู้ดูแล (จัดการสมาชิก)</a>
+    </div>
   </div>
 </div>
 
@@ -147,6 +172,15 @@
 </div>
 
 <div id="sosBanner"></div>
+
+<div id="sosOverlay">
+  <div class="sosCard">
+    <div class="sosIcon">🚨</div>
+    <div class="sosTitle">ขอกำลังสนับสนุน</div>
+    <div class="sosWho" id="sosNames"></div>
+    <button id="sosAckBtn">รับทราบ</button>
+  </div>
+</div>
 
 <button class="fab" id="fabWp" title="ปักเป้าหมาย/จุดนัดพบ">📍</button>
 <button class="fab" id="fabTrail" title="เปิด/ปิดเส้นทางที่ผ่าน">〽️</button>
@@ -182,20 +216,44 @@
   </div>
 </div>
 
+<!-- เข้าสู่ระบบผู้ดูแล -->
+<div id="adminLoginModal" class="modal">
+  <div class="mbox">
+    <h3>⚙️ เข้าสู่ระบบผู้ดูแล</h3>
+    <label>รหัสผู้ดูแล</label>
+    <input id="adminCodeIn" type="tel" inputmode="numeric" placeholder="กรอกรหัสผู้ดูแล" autocomplete="off" />
+    <div class="err" id="adminErr" style="min-height:14px"></div>
+    <div style="display:flex;gap:8px;margin-top:6px">
+      <button class="btn" style="flex:1;margin-top:0;background:#2a7de1" id="adminEnter">เข้าสู่ระบบ</button>
+      <button class="btn" style="flex:1;margin-top:0;background:#555" id="adminLoginCancel">ปิด</button>
+    </div>
+  </div>
+</div>
+
+<!-- แผงจัดการสมาชิก -->
+<div id="adminModal" class="modal">
+  <div class="mbox">
+    <h3>จัดการสมาชิก</h3>
+    <div style="font-size:12px;color:#9fb3cc">แก้ชื่อ/สถานะ แล้วกดบันทึก หรือกดลบเพื่อนำออกจากระบบ</div>
+    <div id="adminList"></div>
+    <button class="btn" style="margin-top:12px;background:#555" id="adminClose">ปิด</button>
+  </div>
+</div>
+
 <div id="toast"></div>
 
 <script>
 /* ======================================================================
    ตั้งค่า — วาง URL แอปเว็บจาก Apps Script ตรงนี้ (ลงท้ายด้วย /exec)
    ====================================================================== */
-const API_URL = 'https://script.google.com/macros/s/AKfycbwXaSZ7avchnHWDuw2bpduD2A8pM1n4-hbBvEgiqJsfHY8Jnv5Ddyn3M2MX7DpUVeGf/exec';   // <<< แก้ตรงนี้
+const API_URL = 'วาง_URL_แอปเว็บของคุณที่นี่';   // <<< แก้ตรงนี้
 const INTERVAL   = 5000;    // ส่ง/ดึงตำแหน่งทุกกี่มิลลิวินาที
 const STALE_MS   = 30000;   // เกินกี่มิลลิวินาทีถือว่าขาดการติดต่อ
 
 /* ---------- ตัวแปรสถานะ ---------- */
 let me = { name:'', code:'', status:'ปกติ', lat:null, lng:null, accuracy:0 };
 let map, markers = {}, myMarker = null;
-let lastSeenSos = {};        // กันเตือน SOS ซ้ำ
+let sosAck = {}, shownSos = [], sosVibTimer = null;   // สถานะแจ้งเตือนขอกำลัง
 let followMe = true;
 let tracks = {}, trails = {}, showTrails = true;   // เส้นทางที่เคลื่อนที่ผ่าน
 let wpMarkers = {}, placing = false, pendingLatLng = null;   // เป้าหมาย/จุดนัดพบ
@@ -297,6 +355,7 @@ function render(data){
   const now = data.now;
   const members = data.members || [];
   const seen = {};
+  const sosNames = [];
   let online = 0;
   const listEl = document.getElementById('list');
   listEl.innerHTML = '';
@@ -364,11 +423,8 @@ function render(data){
       map.removeLayer(trails[m.name]); delete trails[m.name];
     }
 
-    // --- เตือน SOS (เฉพาะคนอื่น และเฉพาะครั้งแรก) ---
-    if(isSos && !isMe && !lastSeenSos[m.name]){
-      alertSos(m.name);
-    }
-    lastSeenSos[m.name] = isSos;
+    // --- รวบรวมผู้ขอกำลัง (เฉพาะคนอื่น ไม่นับตัวเอง) ---
+    if(isSos && !isMe) sosNames.push(m.name);
 
     // --- รายการด้านล่าง ---
     const dist = (me.lat!=null) ? distance(me.lat, me.lng, m.lat, m.lng) : null;
@@ -434,18 +490,41 @@ function render(data){
   document.getElementById('onlineCount').textContent = online;
   document.getElementById('totalCount').textContent = members.length;
 
-  // ถ้าไม่มี SOS ค้างอยู่ ให้ซ่อนแบนเนอร์
-  const anySos = members.some(m => m.status==='ฉุกเฉิน' && (now-m.updatedAt)<=STALE_MS && m.name!==me.name);
-  if(!anySos) document.getElementById('sosBanner').style.display='none';
+  handleSos(sosNames);
 }
 
-/* ---------- แจ้งเตือน SOS ---------- */
-function alertSos(name){
-  const b = document.getElementById('sosBanner');
-  b.textContent = '🚨 ' + name + ' ขอกำลังสนับสนุน / SOS';
-  b.style.display = 'block';
-  if(navigator.vibrate) navigator.vibrate([400,150,400,150,400]);
-  beep();
+/* ---------- แจ้งเตือนผู้ขอกำลัง: จอกระพริบ + สั่นต่อเนื่อง ---------- */
+function handleSos(sosNames){
+  // ล้าง "รับทราบ" ของคนที่เลิกขอกำลังแล้ว เพื่อให้ครั้งหน้าเตือนใหม่
+  Object.keys(sosAck).forEach(n=>{ if(sosNames.indexOf(n) < 0) delete sosAck[n]; });
+
+  const pending = sosNames.filter(n=> !sosAck[n]);   // ยังไม่กดรับทราบ
+  const overlay = document.getElementById('sosOverlay');
+  const banner  = document.getElementById('sosBanner');
+
+  if(pending.length){
+    shownSos = pending.slice();
+    const names = pending.join(', ');
+    document.getElementById('sosNames').textContent = names;
+    overlay.classList.add('show');
+    banner.style.display = 'block';
+    banner.textContent = '🚨 ' + names + ' ขอกำลังสนับสนุน / SOS';
+    startVib();
+  }else{
+    overlay.classList.remove('show');
+    banner.style.display = 'none';
+    stopVib();
+  }
+}
+function startVib(){
+  if(sosVibTimer) return;                 // สั่น/เตือนอยู่แล้ว
+  const buzz = ()=>{ if(navigator.vibrate) navigator.vibrate([500,200,500,200,500]); beep(); };
+  buzz();
+  sosVibTimer = setInterval(buzz, 3000);  // สั่นซ้ำทุก 3 วิ จนกว่าจะกดรับทราบ
+}
+function stopVib(){
+  if(sosVibTimer){ clearInterval(sosVibTimer); sosVibTimer = null; }
+  if(navigator.vibrate) navigator.vibrate(0);
 }
 function beep(){
   try{
@@ -456,6 +535,14 @@ function beep(){
     o.start(); o.stop(ctx.currentTime+0.6);
   }catch(e){}
 }
+
+/* ---------- ปุ่มรับทราบการขอกำลัง (หยุดเตือนเฉพาะเครื่องนี้) ---------- */
+document.getElementById('sosAckBtn').onclick = ()=>{
+  shownSos.forEach(n=> sosAck[n] = true);
+  document.getElementById('sosOverlay').classList.remove('show');
+  document.getElementById('sosBanner').style.display = 'none';
+  stopVib();
+};
 
 /* ---------- ปุ่มสถานะ ---------- */
 document.querySelectorAll('.sbtn').forEach(b=>{
@@ -526,6 +613,97 @@ function showToast(msg){
   clearTimeout(toastTimer); toastTimer = setTimeout(hideToast, 4000);
 }
 function hideToast(){ document.getElementById('toast').style.display = 'none'; }
+
+/* ====================== ผู้ดูแลระบบ: จัดการสมาชิก ====================== */
+let adminCode = '';
+document.getElementById('adminLink').onclick = ()=>{
+  document.getElementById('adminErr').textContent = '';
+  document.getElementById('adminCodeIn').value = '';
+  document.getElementById('adminLoginModal').classList.add('show');
+};
+document.getElementById('adminLoginCancel').onclick = ()=>{
+  document.getElementById('adminLoginModal').classList.remove('show');
+};
+document.getElementById('adminEnter').onclick = adminLogin;
+document.getElementById('adminCodeIn').addEventListener('keydown', e=>{ if(e.key==='Enter') adminLogin(); });
+document.getElementById('adminClose').onclick = ()=>{
+  document.getElementById('adminModal').classList.remove('show');
+};
+
+async function adminLogin(){
+  const code = document.getElementById('adminCodeIn').value.trim();
+  const err = document.getElementById('adminErr');
+  err.textContent = '';
+  if(API_URL.indexOf('http') !== 0){ err.textContent = 'ยังไม่ได้ตั้งค่า API_URL ในไฟล์'; return; }
+  try{
+    const res = await fetch(API_URL, {
+      method:'POST', headers:{'Content-Type':'text/plain;charset=utf-8'},
+      body: JSON.stringify({ action:'adminLogin', adminCode:code })
+    });
+    const data = await res.json();
+    if(data.ok){
+      adminCode = code;
+      document.getElementById('adminLoginModal').classList.remove('show');
+      document.getElementById('adminModal').classList.add('show');
+      renderAdmin(data.members || []);
+    }else{
+      err.textContent = data.error || 'เข้าสู่ระบบไม่สำเร็จ';
+    }
+  }catch(e){ err.textContent = 'เชื่อมต่อเซิร์ฟเวอร์ไม่ได้'; }
+}
+
+function renderAdmin(members){
+  const box = document.getElementById('adminList');
+  box.innerHTML = '';
+  if(!members.length){
+    box.innerHTML = '<div style="color:#9fb3cc;padding:14px 2px">ยังไม่มีสมาชิกในระบบ</div>';
+    return;
+  }
+  members.forEach(m=>{
+    const row = document.createElement('div'); row.className = 'arow';
+    const top = document.createElement('div'); top.className = 'atop';
+    const nameI = document.createElement('input'); nameI.className = 'aname'; nameI.value = m.name;
+    const sel = document.createElement('select'); sel.className = 'asel';
+    ['ปกติ','ระวัง','ฉุกเฉิน'].forEach(s=>{
+      const o = document.createElement('option'); o.value = s; o.textContent = s;
+      if(m.status === s) o.selected = true; sel.appendChild(o);
+    });
+    top.appendChild(nameI); top.appendChild(sel);
+    const bot = document.createElement('div'); bot.className = 'abot';
+    const save = document.createElement('button'); save.className = 'asave'; save.textContent = 'บันทึก';
+    const del  = document.createElement('button'); del.className  = 'adel';  del.textContent  = 'ลบ';
+    save.onclick = ()=>{
+      const nn = nameI.value.trim();
+      if(!nn){ showToast('ชื่อห้ามว่าง'); return; }
+      adminAction({ action:'adminUpdate', oldName:m.name, newName:nn, status:sel.value });
+    };
+    del.onclick = ()=>{
+      if(confirm('ลบสมาชิก "'+m.name+'" ออกจากระบบ?'))
+        adminAction({ action:'adminDelete', name:m.name });
+    };
+    bot.appendChild(save); bot.appendChild(del);
+    row.appendChild(top); row.appendChild(bot);
+    box.appendChild(row);
+  });
+}
+
+async function adminAction(payload){
+  payload.adminCode = adminCode;
+  try{
+    const res = await fetch(API_URL, {
+      method:'POST', headers:{'Content-Type':'text/plain;charset=utf-8'},
+      body: JSON.stringify(payload)
+    });
+    const data = await res.json();
+    if(data.ok){
+      renderAdmin(data.members || []);
+      if(typeof map !== 'undefined' && map) render(data);  // อัปเดตแผนที่ด้วยถ้าเปิดอยู่
+      showToast('อัปเดตเรียบร้อย');
+    }else{
+      showToast('ไม่สำเร็จ: ' + (data.error || ''));
+    }
+  }catch(e){ showToast('เชื่อมต่อเซิร์ฟเวอร์ไม่ได้'); }
+}
 
 /* ---------- กันหน้าจอดับ ---------- */
 async function keepAwake(){
