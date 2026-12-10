@@ -83,10 +83,36 @@
   .marker .label{position:absolute;top:28px;left:50%;transform:translateX(-50%);
     background:rgba(0,0,0,.75);color:#fff;font-size:11px;font-weight:700;padding:2px 6px;
     border-radius:6px;white-space:nowrap;}
+  .marker .sub{position:absolute;top:46px;left:50%;transform:translateX(-50%);
+    background:rgba(13,71,161,.92);color:#fff;font-size:10px;font-weight:800;padding:1px 5px;
+    border-radius:5px;white-space:nowrap;}
   .marker.sosM .pin{animation:pinflash .7s infinite;}
   @keyframes pinflash{50%{box-shadow:0 0 0 8px rgba(211,47,47,.5);}}
   .me-ring{border:3px solid #ffd54f !important;}
   .leaflet-container{background:#1a2740;}
+
+  /* ---------- หมุดเป้าหมาย/จุดนัดพบ ---------- */
+  #fabWp{bottom:332px;}
+  .wp{display:flex;flex-direction:column;align-items:center;}
+  .wp .wpi{width:30px;height:30px;border-radius:50%;background:var(--c);border:2px solid #fff;
+    display:flex;align-items:center;justify-content:center;font-size:16px;box-shadow:0 2px 7px rgba(0,0,0,.5);}
+  .wp .wplb{margin-top:2px;background:rgba(0,0,0,.78);color:#fff;font-size:11px;font-weight:700;
+    padding:2px 6px;border-radius:6px;white-space:nowrap;}
+
+  /* ---------- กล่องกรอกข้อมูลหมุด ---------- */
+  .modal{position:fixed;inset:0;z-index:60;background:rgba(0,0,0,.55);display:none;
+    align-items:center;justify-content:center;padding:24px;}
+  .modal.show{display:flex;}
+  .modal .mbox{width:100%;max-width:340px;background:var(--card);border:1px solid var(--line);
+    border-radius:14px;padding:18px;}
+  .modal h3{margin:0 0 6px;font-size:17px;}
+  .modal select{width:100%;padding:12px;border-radius:10px;border:1px solid var(--line);
+    background:#0e1a2e;color:#fff;font-size:16px;}
+
+  /* ---------- ข้อความแจ้งชั่วคราว ---------- */
+  #toast{position:fixed;top:56%;left:50%;transform:translateX(-50%);z-index:40;
+    background:rgba(0,0,0,.85);color:#fff;padding:11px 18px;border-radius:12px;font-size:14px;
+    font-weight:700;display:none;max-width:84%;text-align:center;box-shadow:0 4px 14px rgba(0,0,0,.5);}
 </style>
 </head>
 <body>
@@ -122,6 +148,7 @@
 
 <div id="sosBanner"></div>
 
+<button class="fab" id="fabWp" title="ปักเป้าหมาย/จุดนัดพบ">📍</button>
 <button class="fab" id="fabTrail" title="เปิด/ปิดเส้นทางที่ผ่าน">〽️</button>
 <button class="fab" id="fabMe" title="ไปที่ตำแหน่งฉัน">🎯</button>
 <button class="fab" id="fabAll" title="ดูทุกนาย">👥</button>
@@ -136,11 +163,32 @@
   <div id="list"></div>
 </div>
 
+<!-- กล่องกรอกข้อมูลเป้าหมาย/จุดนัดพบ -->
+<div id="wpModal" class="modal">
+  <div class="mbox">
+    <h3>ปักหมุดบนแผนที่</h3>
+    <label>ประเภท</label>
+    <select id="wpType">
+      <option value="เป้าหมาย">🎯 เป้าหมาย</option>
+      <option value="จุดนัดพบ">📍 จุดนัดพบ</option>
+      <option value="จุดอันตราย">⚠️ จุดอันตราย/ระวัง</option>
+    </select>
+    <label>ป้ายกำกับ (ไม่บังคับ)</label>
+    <input id="wpLabel" placeholder="เช่น ประตูหลัง, จุดรวมพล, รถต้องสงสัย" autocomplete="off" />
+    <div style="display:flex;gap:8px;margin-top:16px">
+      <button class="btn" style="flex:1;margin-top:0;background:#2e7d32" id="wpSave">บันทึก</button>
+      <button class="btn" style="flex:1;margin-top:0;background:#555" id="wpCancel">ยกเลิก</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast"></div>
+
 <script>
 /* ======================================================================
    ตั้งค่า — วาง URL แอปเว็บจาก Apps Script ตรงนี้ (ลงท้ายด้วย /exec)
    ====================================================================== */
-const API_URL = 'https://script.google.com/macros/s/AKfycbxy_-QUvpbR0ceAi-saC_MszgGp_HrAYcY9rMsqfTBXtk5dqO3lvDYQeYEpufR54p4/exec';   // <<< แก้ตรงนี้
+const API_URL = 'วาง_URL_แอปเว็บของคุณที่นี่';   // <<< แก้ตรงนี้
 const INTERVAL   = 5000;    // ส่ง/ดึงตำแหน่งทุกกี่มิลลิวินาที
 const STALE_MS   = 30000;   // เกินกี่มิลลิวินาทีถือว่าขาดการติดต่อ
 
@@ -150,6 +198,12 @@ let map, markers = {}, myMarker = null;
 let lastSeenSos = {};        // กันเตือน SOS ซ้ำ
 let followMe = true;
 let tracks = {}, trails = {}, showTrails = true;   // เส้นทางที่เคลื่อนที่ผ่าน
+let wpMarkers = {}, placing = false, pendingLatLng = null;   // เป้าหมาย/จุดนัดพบ
+const WPSTYLE = {
+  'เป้าหมาย':   { e:'🎯', c:'#d32f2f' },
+  'จุดนัดพบ':   { e:'📍', c:'#1e88e5' },
+  'จุดอันตราย': { e:'⚠️', c:'#fb8c00' }
+};
 const COLORS = ['#e53935','#1e88e5','#43a047','#fb8c00','#8e24aa','#00897b',
                 '#3949ab','#c0ca33','#d81b60','#00acc1','#6d4c41','#546e7a'];
 
@@ -188,6 +242,13 @@ function initMap(){
     maxZoom:19, attribution:'© OpenStreetMap'
   }).addTo(map);
   map.on('dragstart', ()=>{ followMe = false; });
+  map.on('click', e=>{
+    if(!placing) return;
+    placing = false; hideToast();
+    pendingLatLng = e.latlng;
+    document.getElementById('wpLabel').value = '';
+    document.getElementById('wpModal').classList.add('show');
+  });
 }
 
 /* ---------- GPS ---------- */
@@ -240,6 +301,15 @@ function render(data){
   const listEl = document.getElementById('list');
   listEl.innerHTML = '';
 
+  // จุดอ้างอิงสำหรับวัดระยะ/ทิศของสมาชิก: เป้าหมายล่าสุด > จุดนัดพบล่าสุด > หมุดใดก็ได้ล่าสุด
+  const wps = data.waypoints || [];
+  let refWp = null;
+  const _tg = wps.filter(w=>w.type==='เป้าหมาย');
+  const _rv = wps.filter(w=>w.type==='จุดนัดพบ');
+  if(_tg.length)      refWp = _tg.reduce((a,b)=>a.ts>b.ts?a:b);
+  else if(_rv.length) refWp = _rv.reduce((a,b)=>a.ts>b.ts?a:b);
+  else if(wps.length) refWp = wps.reduce((a,b)=>a.ts>b.ts?a:b);
+
   members.forEach((m, i)=>{
     seen[m.name] = true;
     const age = now - m.updatedAt;
@@ -256,10 +326,19 @@ function render(data){
     if(stale)                     pinColor = '#6b7280';   // เทา = ขาดการติดต่อ
     else if(m.status==='ฉุกเฉิน') pinColor = '#d32f2f';   // แดง = SOS
     else if(m.status==='ระวัง')   pinColor = '#ffb300';   // เหลือง = ระวัง
+    // ระยะ + ทิศของสมาชิกเทียบกับเป้าหมาย/จุดนัดพบ (ทิศ = สมาชิกอยู่ทิศใดของเป้าหมาย)
+    let toTgt = '';
+    if(refWp){
+      const dm = distance(refWp.lat, refWp.lng, m.lat, m.lng);
+      const br = bearing(refWp.lat, refWp.lng, m.lat, m.lng);
+      toTgt = Math.round(dm) + 'ม. ' + dir8(br);
+    }
+
     const html =
       '<div class="marker '+(isSos?'sosM':'')+'">' +
         '<div class="pin '+(isMe?'me-ring':'')+'" style="background:'+pinColor+'"><b>'+initial+'</b></div>' +
         '<div class="label">'+esc(m.name)+(isMe?' (ฉัน)':'')+'</div>' +
+        (toTgt ? '<div class="sub">◎ '+toTgt+'</div>' : '') +
       '</div>';
     const icon = L.divIcon({ html, className:'', iconSize:[26,26], iconAnchor:[13,26] });
 
@@ -300,10 +379,17 @@ function render(data){
 
     const row = document.createElement('div');
     row.className='mrow';
+    let tgtLine = '';
+    if(refWp){
+      const dm = Math.round(distance(refWp.lat, refWp.lng, m.lat, m.lng));
+      const br = dir8(bearing(refWp.lat, refWp.lng, m.lat, m.lng));
+      tgtLine = '<div class="meta" style="color:#8ec5ff">◎ '+esc(refWp.label||refWp.type)+': '+dm+' ม. ทิศ '+br+'</div>';
+    }
     row.innerHTML =
       '<span class="dot" style="background:'+pinColor+'"></span>' +
       '<div><div class="nm">'+esc(m.name)+(isMe?' <span style="color:#ffd54f">(ฉัน)</span>':'')+'</div>' +
-      '<div class="meta">'+(dist!=null?('ห่าง '+fmtDist(dist)+' • '):'')+'±'+m.accuracy+' ม.</div></div>' +
+      '<div class="meta">'+(dist!=null?('ห่างฉัน '+fmtDist(dist)+' • '):'')+'±'+m.accuracy+' ม.</div>' +
+      tgtLine + '</div>' +
       '<span class="spacer"></span>' +
       '<span class="pill '+pillClass+'">'+pillText+'</span>';
     row.onclick = ()=>{ followMe=false; map.setView([m.lat,m.lng], 17); };
@@ -317,6 +403,32 @@ function render(data){
       if(trails[n]){ map.removeLayer(trails[n]); delete trails[n]; }
       delete tracks[n];
     }
+  });
+
+  // --- วาดเป้าหมาย/จุดนัดพบ (ร่วมกันทุกเครื่อง) ---
+  const wseen = {};
+  wps.forEach(w=>{
+    wseen[w.id] = true;
+    const st = WPSTYLE[w.type] || WPSTYLE['เป้าหมาย'];
+    const html = '<div class="wp" style="--c:'+st.c+'">' +
+        '<div class="wpi">'+st.e+'</div>' +
+        '<div class="wplb">'+esc(w.label || w.type)+'</div></div>';
+    const icon = L.divIcon({ html, className:'', iconSize:[30,30], iconAnchor:[15,30] });
+    if(wpMarkers[w.id]){
+      wpMarkers[w.id].setLatLng([w.lat,w.lng]).setIcon(icon);
+    }else{
+      wpMarkers[w.id] = L.marker([w.lat,w.lng],{icon}).addTo(map);
+    }
+    const dist = (me.lat!=null) ? fmtDist(distance(me.lat,me.lng,w.lat,w.lng)) : '-';
+    wpMarkers[w.id].bindPopup(
+      '<div style="font-size:13px;color:#000">' +
+      '<b>'+esc(w.type)+'</b><br>'+(w.label?esc(w.label)+'<br>':'') +
+      'ระยะจากคุณ: '+dist+'<br>ปักโดย '+esc(w.by||'-') +
+      '<br><button onclick="delWp(\''+w.id+'\')" style="margin-top:7px;padding:6px 12px;background:#d32f2f;color:#fff;border:none;border-radius:6px;font-weight:700">ลบหมุดนี้</button></div>'
+    );
+  });
+  Object.keys(wpMarkers).forEach(id=>{
+    if(!wseen[id]){ map.removeLayer(wpMarkers[id]); delete wpMarkers[id]; }
   });
 
   document.getElementById('onlineCount').textContent = online;
@@ -372,6 +484,49 @@ document.getElementById('fabTrail').onclick = (e)=>{
   }
 };
 
+/* ---------- ปักเป้าหมาย/จุดนัดพบ ---------- */
+document.getElementById('fabWp').onclick = ()=>{
+  placing = true;
+  showToast('👆 แตะตำแหน่งบนแผนที่เพื่อปักหมุด');
+};
+document.getElementById('wpCancel').onclick = ()=>{
+  document.getElementById('wpModal').classList.remove('show');
+  pendingLatLng = null;
+};
+document.getElementById('wpSave').onclick = async ()=>{
+  const wtype = document.getElementById('wpType').value;
+  const label = document.getElementById('wpLabel').value.trim();
+  document.getElementById('wpModal').classList.remove('show');
+  if(!pendingLatLng) return;
+  const ll = pendingLatLng; pendingLatLng = null;
+  try{
+    await fetch(API_URL, {
+      method:'POST', headers:{'Content-Type':'text/plain;charset=utf-8'},
+      body: JSON.stringify({ action:'addWaypoint', code:me.code, name:me.name,
+        wtype, label, lat:ll.lat, lng:ll.lng })
+    });
+    loop();  // ดึงข้อมูลใหม่ให้หมุดขึ้นทันที
+  }catch(e){ showToast('⚠️ บันทึกหมุดไม่สำเร็จ'); }
+};
+window.delWp = async function(id){
+  try{
+    await fetch(API_URL, {
+      method:'POST', headers:{'Content-Type':'text/plain;charset=utf-8'},
+      body: JSON.stringify({ action:'delWaypoint', code:me.code, id:id })
+    });
+  }catch(e){}
+  if(wpMarkers[id]){ map.removeLayer(wpMarkers[id]); delete wpMarkers[id]; }
+  loop();
+};
+
+let toastTimer = null;
+function showToast(msg){
+  const t = document.getElementById('toast');
+  t.textContent = msg; t.style.display = 'block';
+  clearTimeout(toastTimer); toastTimer = setTimeout(hideToast, 4000);
+}
+function hideToast(){ document.getElementById('toast').style.display = 'none'; }
+
 /* ---------- กันหน้าจอดับ ---------- */
 async function keepAwake(){
   try{
@@ -402,6 +557,13 @@ function distance(a,b,c,d){ // haversine, เมตร
   return R*2*Math.atan2(Math.sqrt(h), Math.sqrt(1-h));
 }
 function fmtDist(m){ return m<1000 ? Math.round(m)+' ม.' : (m/1000).toFixed(2)+' กม.'; }
+function bearing(lat1,lng1,lat2,lng2){ // ทิศจากจุดที่1 ไปจุดที่2 (องศา 0-360)
+  const t=Math.PI/180;
+  const y=Math.sin((lng2-lng1)*t)*Math.cos(lat2*t);
+  const x=Math.cos(lat1*t)*Math.sin(lat2*t)-Math.sin(lat1*t)*Math.cos(lat2*t)*Math.cos((lng2-lng1)*t);
+  return (Math.atan2(y,x)/t + 360) % 360;
+}
+function dir8(deg){ return ['N','NE','E','SE','S','SW','W','NW'][Math.round(deg/45)%8]; }
 function fmtAge(ms){ const s=Math.round(ms/1000); return s<60 ? s+' วิ' : Math.round(s/60)+' นาที'; }
 </script>
 </body>
