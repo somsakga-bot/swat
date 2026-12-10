@@ -4,7 +4,7 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
 <meta name="theme-color" content="#0b2545" />
-<title>แผนที่ปฏิบัติการพิเศษ</title>
+<title>แผนที่ตำแหน่งสดชุดปฏิบัติการ</title>
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css" />
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <style>
@@ -128,12 +128,13 @@
   /* ---------- แผงผู้ดูแลระบบ ---------- */
   #adminModal .mbox{max-width:440px;max-height:82vh;display:flex;flex-direction:column;}
   #adminList{overflow-y:auto;margin-top:10px;flex:1;}
-  .arow{border:1px solid var(--line);border-radius:10px;padding:10px;margin-bottom:10px;background:#0e1a2e;}
-  .atop{display:flex;gap:8px;}
-  .aname{flex:1;min-width:0;padding:9px;border-radius:8px;border:1px solid var(--line);background:#0b1526;color:#fff;font-size:15px;}
-  .asel{padding:9px;border-radius:8px;border:1px solid var(--line);background:#0b1526;color:#fff;font-size:14px;}
-  .abot{display:flex;gap:8px;margin-top:8px;}
-  .asave,.adel{flex:1;padding:10px;border:none;border-radius:8px;color:#fff;font-weight:700;font-size:14px;}
+  .arow{border:1px solid var(--line);border-radius:10px;padding:12px;margin-bottom:10px;background:#0e1a2e;}
+  .ahead{color:#ffd54f;font-weight:800;font-size:15px;margin-bottom:4px;word-break:break-word;}
+  .ameta{color:#9fb3cc;font-size:12px;margin-bottom:8px;}
+  .aname,.asel{width:100%;box-sizing:border-box;padding:11px;border-radius:8px;border:1px solid var(--line);background:#0b1526;color:#fff;font-size:15px;}
+  .asel{margin-top:8px;}
+  .abot{display:flex;gap:8px;margin-top:10px;}
+  .asave,.adel{flex:1;padding:11px;border:none;border-radius:8px;color:#fff;font-weight:700;font-size:14px;}
   .asave{background:#2e7d32;} .adel{background:#d32f2f;}
 </style>
 </head>
@@ -142,7 +143,7 @@
 <!-- หน้าเข้าสู่ระบบ -->
 <div id="login">
   <div class="box">
-    <h1>🛰️ แผนที่ปฏิบัติการพิเศษ</h1>
+    <h1>🛰️ แผนที่ตำแหน่งสดชุดปฏิบัติการ</h1>
     <p>ระบบติดตามตำแหน่งสมาชิกแบบเรียลไทม์</p>
     <label>รหัสเข้าใช้งาน</label>
     <input id="inCode" type="tel" inputmode="numeric" placeholder="กรอกรหัส 6 หลัก" autocomplete="off" />
@@ -195,6 +196,7 @@
     <button class="sbtn s-sos"  data-s="ฉุกเฉิน">■ SOS ขอกำลัง</button>
   </div>
   <div id="list"></div>
+  <button id="btnLeave" style="margin:4px 12px 12px;padding:11px;border:1px solid #d32f2f;border-radius:10px;background:transparent;color:#ff8a80;font-weight:700;font-size:14px;">⏻ ออกจากภารกิจ (บันทึกเวลาออก)</button>
 </div>
 
 <!-- กล่องกรอกข้อมูลเป้าหมาย/จุดนัดพบ -->
@@ -246,7 +248,7 @@
 /* ======================================================================
    ตั้งค่า — วาง URL แอปเว็บจาก Apps Script ตรงนี้ (ลงท้ายด้วย /exec)
    ====================================================================== */
-const API_URL = 'https://script.google.com/macros/s/AKfycbwSWYYfPYvEQN4-S6vG1Jl9_wBdwqUHixHa03MOxPgXtKZjegwrcjIb3zMvW3MAmttC/exec';   // <<< แก้ตรงนี้
+const API_URL = 'วาง_URL_แอปเว็บของคุณที่นี่';   // <<< แก้ตรงนี้
 const INTERVAL   = 5000;    // ส่ง/ดึงตำแหน่งทุกกี่มิลลิวินาที
 const STALE_MS   = 30000;   // เกินกี่มิลลิวินาทีถือว่าขาดการติดต่อ
 
@@ -256,6 +258,7 @@ let map, markers = {}, myMarker = null;
 let sosAck = {}, shownSos = [], sosVibTimer = null;   // สถานะแจ้งเตือนขอกำลัง
 let followMe = true;
 let tracks = {}, trails = {}, showTrails = true;   // เส้นทางที่เคลื่อนที่ผ่าน
+let loopTimer = null;
 let wpMarkers = {}, placing = false, pendingLatLng = null;   // เป้าหมาย/จุดนัดพบ
 const WPSTYLE = {
   'เป้าหมาย':   { e:'🎯', c:'#d32f2f' },
@@ -286,7 +289,7 @@ function join(){
   startGPS();
   keepAwake();
   loop();
-  setInterval(loop, INTERVAL);
+  loopTimer = setInterval(loop, INTERVAL);
   window.addEventListener('beforeunload', ()=>{
     navigator.sendBeacon && navigator.sendBeacon(API_URL,
       JSON.stringify({action:'leave', code:me.code, name:me.name}));
@@ -379,7 +382,8 @@ function render(data){
     const isMe = (m.name === me.name);
     const isSos = (m.status === 'ฉุกเฉิน') && !stale;
     const hasLoc = (m.lat != null && m.lng != null && isFinite(m.lat) && isFinite(m.lng));
-    if(!stale) online++;
+    const left = !!m.leftAt;                      // ออกจากภารกิจแล้ว
+    if(!stale && !left) online++;
 
     const trailColor = COLORS[i % COLORS.length];
     const initial = (m.name.replace(/[^ก-๙A-Za-z0-9]/g,'')[0] || '•');
@@ -389,10 +393,11 @@ function render(data){
     if(stale)                     pinColor = '#6b7280';   // เทา = ขาดการติดต่อ
     else if(m.status==='ฉุกเฉิน') pinColor = '#d32f2f';   // แดง = SOS
     else if(m.status==='ระวัง')   pinColor = '#ffb300';   // เหลือง = ระวัง
+    if(left) pinColor = '#6b7280';                         // เทา = ออกจากภารกิจแล้ว
 
-    // ระยะ/ทิศเทียบเป้าหมาย และการวาดหมุด/เส้นทาง ทำเฉพาะเมื่อมีพิกัดแล้ว
+    // ระยะ/ทิศเทียบเป้าหมาย และการวาดหมุด/เส้นทาง ทำเฉพาะเมื่อมีพิกัด และยังไม่ออก
     let toTgt = '';
-    if(hasLoc){
+    if(hasLoc && !left){
       if(refWp){
         const dm = distance(refWp.lat, refWp.lng, m.lat, m.lng);
         toTgt = Math.round(dm) + 'ม. ' + dir8(bearing(refWp.lat, refWp.lng, m.lat, m.lng));
@@ -406,6 +411,23 @@ function render(data){
       const icon = L.divIcon({ html, className:'', iconSize:[26,26], iconAnchor:[13,26] });
       if(markers[m.name]) markers[m.name].setLatLng([m.lat, m.lng]).setIcon(icon);
       else markers[m.name] = L.marker([m.lat, m.lng], {icon}).addTo(map);
+
+      // ข้อมูลเมื่อแตะหมุดสมาชิก
+      const dme = (me.lat!=null)
+        ? (fmtDist(distance(me.lat,me.lng,m.lat,m.lng)) + ' ทิศ ' + dir8(bearing(me.lat,me.lng,m.lat,m.lng)))
+        : '-';
+      const pop =
+        '<div style="font-size:13px;color:#000;min-width:160px;line-height:1.5">' +
+          '<b style="font-size:14px">'+esc(m.name)+(isMe?' (คุณ)':'')+'</b><br>' +
+          'สถานะ: '+esc(m.status||'ปกติ')+'<br>' +
+          '📍 ห่างจากคุณ: <b>'+dme+'</b><br>' +
+          (refWp ? ('🎯 ห่าง'+esc(refWp.label||refWp.type)+': '+Math.round(distance(refWp.lat,refWp.lng,m.lat,m.lng))+' ม.<br>') : '') +
+          'ความแม่นยำ ±'+m.accuracy+' ม.<br>' +
+          'อัปเดตล่าสุด: '+fmtAge(age)+'ที่แล้ว<br>' +
+          '⏱ เข้า '+fmtDT(m.joinedAt)+(m.leftAt?(' · ออก '+fmtDT(m.leftAt)):'') +
+        '</div>';
+      if(markers[m.name].getPopup()) markers[m.name].setPopupContent(pop);
+      else markers[m.name].bindPopup(pop);
 
       // เส้นทางที่เคลื่อนที่ผ่าน (บันทึกจุดเมื่อขยับเกิน ~8 ม.)
       if(!tracks[m.name]) tracks[m.name] = [];
@@ -433,12 +455,15 @@ function render(data){
 
     // --- รายการด้านล่าง ---
     let pillClass='ok', pillText='ออนไลน์';
-    if(stale){ pillClass='stale'; pillText='ขาดการติดต่อ '+fmtAge(age); }
+    if(left){ pillClass='stale'; pillText='ออกแล้ว'; }
+    else if(stale){ pillClass='stale'; pillText='ขาดการติดต่อ '+fmtAge(age); }
     else if(m.status==='ฉุกเฉิน'){ pillClass='sos'; pillText='SOS'; }
     else if(m.status==='ระวัง'){ pillClass='warn'; pillText='ระวัง'; }
 
     let metaLine, tgtLine = '';
-    if(hasLoc){
+    if(left){
+      metaLine = '— ออกจากภารกิจแล้ว —';
+    }else if(hasLoc){
       const dist = (me.lat!=null) ? ('ห่างฉัน '+fmtDist(distance(me.lat, me.lng, m.lat, m.lng))+' • ') : '';
       metaLine = dist + '±' + m.accuracy + ' ม.';
       if(refWp){
@@ -449,6 +474,7 @@ function render(data){
     }else{
       metaLine = '📡 ยังไม่ระบุตำแหน่ง (รอ GPS)';
     }
+    const timeLine = '<div class="meta" style="color:#9fb3cc">⏱ เข้า '+fmtDT(m.joinedAt)+(m.leftAt ? (' · ออก '+fmtDT(m.leftAt)) : '')+'</div>';
 
     const row = document.createElement('div');
     row.className='mrow';
@@ -456,10 +482,13 @@ function render(data){
       '<span class="dot" style="background:'+pinColor+'"></span>' +
       '<div><div class="nm">'+esc(m.name)+(isMe?' <span style="color:#ffd54f">(ฉัน)</span>':'')+'</div>' +
       '<div class="meta">'+metaLine+'</div>' +
-      tgtLine + '</div>' +
+      tgtLine + timeLine + '</div>' +
       '<span class="spacer"></span>' +
       '<span class="pill '+pillClass+'">'+pillText+'</span>';
-    if(hasLoc) row.onclick = ()=>{ followMe=false; map.setView([m.lat,m.lng], 17); };
+    if(hasLoc && !left) row.onclick = ()=>{
+      followMe=false; map.setView([m.lat,m.lng], 17);
+      if(markers[m.name]) markers[m.name].openPopup();   // แสดงข้อมูล + ระยะห่างจากเรา
+    };
     listEl.appendChild(row);
   });
 
@@ -546,6 +575,21 @@ function beep(){
     o.start(); o.stop(ctx.currentTime+0.6);
   }catch(e){}
 }
+
+/* ---------- ปุ่มออกจากภารกิจ (บันทึกเวลาออก) ---------- */
+document.getElementById('btnLeave').onclick = async ()=>{
+  if(!confirm('ยืนยันออกจากภารกิจ? ระบบจะบันทึกเวลาออกของคุณ')) return;
+  try{
+    await fetch(API_URL, {
+      method:'POST', headers:{'Content-Type':'text/plain;charset=utf-8'},
+      body: JSON.stringify({ action:'leave', code:me.code, name:me.name })
+    });
+  }catch(e){}
+  if(loopTimer) clearInterval(loopTimer);
+  stopVib();
+  showToast('ออกจากภารกิจแล้ว');
+  setTimeout(()=>location.reload(), 900);
+};
 
 /* ---------- ปุ่มรับทราบการขอกำลัง (หยุดเตือนเฉพาะเครื่องนี้) ---------- */
 document.getElementById('sosAckBtn').onclick = ()=>{
@@ -672,14 +716,22 @@ function renderAdmin(members){
   }
   members.forEach(m=>{
     const row = document.createElement('div'); row.className = 'arow';
-    const top = document.createElement('div'); top.className = 'atop';
-    const nameI = document.createElement('input'); nameI.className = 'aname'; nameI.value = m.name;
+
+    const head = document.createElement('div'); head.className = 'ahead';
+    head.textContent = '👤 ' + (m.name || '(ไม่มีชื่อ)');
+
+    const meta = document.createElement('div'); meta.className = 'ameta';
+    meta.textContent = '⏱ เข้า ' + fmtDT(m.joinedAt) + (m.leftAt ? (' · ออก ' + fmtDT(m.leftAt)) : ' · อยู่ในภารกิจ');
+
+    const nameI = document.createElement('input'); nameI.className = 'aname';
+    nameI.value = m.name || ''; nameI.placeholder = 'ชื่อ/นามเรียกขาน';
+
     const sel = document.createElement('select'); sel.className = 'asel';
     ['ปกติ','ระวัง','ฉุกเฉิน'].forEach(s=>{
-      const o = document.createElement('option'); o.value = s; o.textContent = s;
+      const o = document.createElement('option'); o.value = s; o.textContent = 'สถานะ: ' + s;
       if(m.status === s) o.selected = true; sel.appendChild(o);
     });
-    top.appendChild(nameI); top.appendChild(sel);
+
     const bot = document.createElement('div'); bot.className = 'abot';
     const save = document.createElement('button'); save.className = 'asave'; save.textContent = 'บันทึก';
     const del  = document.createElement('button'); del.className  = 'adel';  del.textContent  = 'ลบ';
@@ -693,7 +745,8 @@ function renderAdmin(members){
         adminAction({ action:'adminDelete', name:m.name });
     };
     bot.appendChild(save); bot.appendChild(del);
-    row.appendChild(top); row.appendChild(bot);
+
+    row.appendChild(head); row.appendChild(meta); row.appendChild(nameI); row.appendChild(sel); row.appendChild(bot);
     box.appendChild(row);
   });
 }
@@ -746,6 +799,11 @@ function distance(a,b,c,d){ // haversine, เมตร
   return R*2*Math.atan2(Math.sqrt(h), Math.sqrt(1-h));
 }
 function fmtDist(m){ return m<1000 ? Math.round(m)+' ม.' : (m/1000).toFixed(2)+' กม.'; }
+function fmtDT(ms){
+  if(!ms) return '-';
+  const d = new Date(Number(ms)); const p = n=>String(n).padStart(2,'0');
+  return p(d.getDate())+'/'+p(d.getMonth()+1)+' '+p(d.getHours())+':'+p(d.getMinutes());
+}
 function bearing(lat1,lng1,lat2,lng2){ // ทิศจากจุดที่1 ไปจุดที่2 (องศา 0-360)
   const t=Math.PI/180;
   const y=Math.sin((lng2-lng1)*t)*Math.cos(lat2*t);
