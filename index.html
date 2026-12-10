@@ -259,7 +259,8 @@
    ====================================================================== */
 const API_URL = 'https://script.google.com/macros/s/AKfycbxKWdnCT9GB98qxWPh2O9X_J048RzyCSSdn9QoUo_REIP1E0GAy82NlDO00isVm5VoD/exec';   // <<< แก้ตรงนี้
 const INTERVAL   = 5000;    // ส่ง/ดึงตำแหน่งทุกกี่มิลลิวินาที
-const STALE_MS   = 30000;   // เกินกี่มิลลิวินาทีถือว่าขาดการติดต่อ
+const STALE_MS   = 90000;   // ไม่อัปเดตเกินนี้ = "พักจอ"/สัญญาณล่าช้า (ยังนับออนไลน์)
+const OFFLINE_MS = 3600000; // ไม่อัปเดตเกินนี้ (1 ชม.) = "ขาดการติดต่อ" จริง
 
 /* ---------- ตัวแปรสถานะ ---------- */
 let me = { name:'', code:'', status:'ปกติ', lat:null, lng:null, accuracy:0 };
@@ -267,7 +268,7 @@ let map, markers = {}, myMarker = null;
 let sosAck = {}, shownSos = [], sosVibTimer = null, sysNotified = {};   // สถานะแจ้งเตือนขอกำลัง
 let followMe = true;
 let tracks = {}, trails = {}, showTrails = true;   // เส้นทางที่เคลื่อนที่ผ่าน
-let loopTimer = null;
+let loopTimer = null, keepAudio = null;
 let wpMarkers = {}, placing = false, pendingLatLng = null;   // เป้าหมาย/จุดนัดพบ
 let expanded = {};   // สมาชิกที่กางรายละเอียดอยู่
 const WPSTYLE = {
@@ -303,6 +304,7 @@ function join(){
   initMap();
   startGPS();
   keepAwake();
+  keepAlive();   // ช่วยให้ยังส่งตำแหน่งต่อระหว่างพับจอให้นานที่สุด
   // ขอสิทธิ์แจ้งเตือนระบบ (ใช้ปลุกหน้าจอเมื่อมีคนขอกำลัง)
   if('Notification' in window && Notification.permission === 'default'){
     try{ Notification.requestPermission(); }catch(e){}
@@ -395,22 +397,25 @@ function render(data){
   members.forEach((m, i)=>{
     seen[m.name] = true;
     const age = now - m.updatedAt;
-    const stale = age > STALE_MS;
+    const offline = age > OFFLINE_MS;             // ขาดการติดต่อจริง (เกิน 1 ชม.)
+    const idle    = age > STALE_MS && !offline;   // พักจอ/สัญญาณล่าช้า (ยังนับออนไลน์)
+    const fresh   = age <= STALE_MS;
     const isMe = (m.name === me.name);
-    const isSos = (m.status === 'ฉุกเฉิน') && !stale;
+    const isSos = (m.status === 'ฉุกเฉิน') && !offline;
     const hasLoc = (m.lat != null && m.lng != null && isFinite(m.lat) && isFinite(m.lng));
     const left = !!m.leftAt;                      // ออกจากภารกิจแล้ว
-    if(!stale && !left) online++;
+    if(!offline && !left) online++;               // นับออนไลน์จนถึง 1 ชม.
 
     const trailColor = COLORS[i % COLORS.length];
     const initial = (m.name.replace(/[^ก-๙A-Za-z0-9]/g,'')[0] || '•');
 
     // --- สีหมุดตามสถานะ: เขียว=ปกติ เหลือง=ระวัง แดง=SOS เทา=ขาดการติดต่อ ---
     let pinColor = '#00c853';                 // เขียวสด = ปกติ/ออนไลน์
-    if(stale)                     pinColor = '#6b7280';   // เทา = ขาดการติดต่อ
-    else if(m.status==='ฉุกเฉิน') pinColor = '#d32f2f';   // แดง = SOS
+    if(m.status==='ฉุกเฉิน')      pinColor = '#d32f2f';   // แดง = SOS
     else if(m.status==='ระวัง')   pinColor = '#ffb300';   // เหลือง = ระวัง
-    if(left) pinColor = '#6b7280';                         // เทา = ออกจากภารกิจแล้ว
+    if(idle && m.status==='ปกติ') pinColor = '#90a4ae';   // ฟ้าเทา = พักจอ (ยังออนไลน์)
+    if(offline)                   pinColor = '#6b7280';   // เทา = ขาดการติดต่อ
+    if(left)                      pinColor = '#6b7280';   // เทา = ออกจากภารกิจแล้ว
 
     // ระยะ/ทิศเทียบเป้าหมาย และการวาดหมุด/เส้นทาง ทำเฉพาะเมื่อมีพิกัด และยังไม่ออก
     let toTgt = '';
@@ -450,7 +455,7 @@ function render(data){
       if(!tracks[m.name]) tracks[m.name] = [];
       const tk = tracks[m.name];
       const last = tk[tk.length-1];
-      if(!stale && (!last || distance(last.lat,last.lng,m.lat,m.lng) > 8)){
+      if(fresh && (!last || distance(last.lat,last.lng,m.lat,m.lng) > 8)){
         tk.push({lat:m.lat, lng:m.lng});
         if(tk.length > 200) tk.shift();
       }
@@ -473,8 +478,9 @@ function render(data){
     // --- รายการด้านล่าง ---
     let pillClass='ok', pillText='ออนไลน์';
     if(left){ pillClass='stale'; pillText='ออกแล้ว'; }
-    else if(stale){ pillClass='stale'; pillText='ขาดการติดต่อ '+fmtAge(age); }
+    else if(offline){ pillClass='stale'; pillText='ขาดการติดต่อ '+fmtAge(age); }
     else if(m.status==='ฉุกเฉิน'){ pillClass='sos'; pillText='SOS'; }
+    else if(idle){ pillClass='warn'; pillText='พักจอ '+fmtAge(age); }
     else if(m.status==='ระวัง'){ pillClass='warn'; pillText='ระวัง'; }
 
     let metaLine, tgtLine = '';
@@ -846,9 +852,27 @@ async function keepAwake(){
     document.addEventListener('visibilitychange', async ()=>{
       if(document.visibilityState==='visible'){
         try{ wl = await navigator.wakeLock.request('screen'); }catch(e){}
+        if(keepAudio) keepAudio.play().catch(()=>{});
         loop();   // กลับมาที่แอป → อัปเดตตำแหน่ง/ตรวจการเตือนทันที
       }
     });
+  }catch(e){}
+}
+
+/* ---------- เล่นเสียงเงียบวนลูป ให้เบราว์เซอร์ไม่พักหน้าเว็บตอนพับจอ ---------- */
+function keepAlive(){
+  try{
+    const sr = 8000, n = sr;                 // เสียงเงียบ 1 วินาที วนลูป
+    const buf = new ArrayBuffer(44 + n), v = new DataView(buf);
+    const ws = (o,s)=>{ for(let i=0;i<s.length;i++) v.setUint8(o+i, s.charCodeAt(i)); };
+    ws(0,'RIFF'); v.setUint32(4,36+n,true); ws(8,'WAVE'); ws(12,'fmt ');
+    v.setUint32(16,16,true); v.setUint16(20,1,true); v.setUint16(22,1,true);
+    v.setUint32(24,sr,true); v.setUint32(28,sr,true); v.setUint16(32,1,true); v.setUint16(34,8,true);
+    ws(36,'data'); v.setUint32(40,n,true);
+    for(let i=0;i<n;i++) v.setUint8(44+i,128); // 128 = เงียบ (8-bit)
+    keepAudio = new Audio(URL.createObjectURL(new Blob([buf],{type:'audio/wav'})));
+    keepAudio.loop = true; keepAudio.volume = 0;
+    keepAudio.play().catch(()=>{});
   }catch(e){}
 }
 
