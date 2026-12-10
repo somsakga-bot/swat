@@ -75,10 +75,17 @@
   .s-ok{background:#2e7d32;} .s-warn{background:#f9a825;color:#3a2c00;} .s-sos{background:#d32f2f;}
   .sbtn.active{outline:3px solid #fff;}
   #list{overflow-y:auto;padding:0 10px 14px;}
-  .mrow{display:flex;align-items:center;gap:10px;padding:9px 8px;border-bottom:1px solid #22324d;}
+  #panel.min #list, #panel.min #btnLeave{display:none;}
+  .mrow{border-bottom:1px solid #22324d;}
+  .mtop{display:flex;align-items:center;gap:9px;padding:9px 6px;cursor:pointer;}
+  .mrow .caret{font-size:11px;color:#8aa0bb;width:10px;transition:transform .15s;}
+  .mrow.open .caret{transform:rotate(90deg);}
   .mrow .nm{font-weight:700;font-size:14px;}
   .mrow .meta{font-size:11px;color:#9fb3cc;}
   .mrow .spacer{flex:1;}
+  .mrow .loc{font-size:17px;padding:2px 4px;}
+  .mdetail{display:none;padding:2px 8px 9px 25px;}
+  .mrow.open .mdetail{display:block;}
   .pill{font-size:11px;font-weight:700;padding:3px 8px;border-radius:999px;}
   .pill.ok{background:#14361a;color:#8ff0a4;}
   .pill.stale{background:#3a3a3a;color:#cfcfcf;}
@@ -262,6 +269,7 @@ let followMe = true;
 let tracks = {}, trails = {}, showTrails = true;   // เส้นทางที่เคลื่อนที่ผ่าน
 let loopTimer = null;
 let wpMarkers = {}, placing = false, pendingLatLng = null;   // เป้าหมาย/จุดนัดพบ
+let expanded = {};   // สมาชิกที่กางรายละเอียดอยู่
 const WPSTYLE = {
   'เป้าหมาย':   { e:'🎯', c:'#d32f2f' },
   'จุดนัดพบ':   { e:'📍', c:'#1e88e5' },
@@ -486,17 +494,37 @@ function render(data){
     const timeLine = '<div class="meta" style="color:#9fb3cc">⏱ เข้า '+fmtDT(m.joinedAt)+(m.leftAt ? (' · ออก '+fmtDT(m.leftAt)) : '')+'</div>';
 
     const row = document.createElement('div');
-    row.className='mrow';
-    row.innerHTML =
+    row.className = 'mrow' + (expanded[m.name] ? ' open' : '');
+
+    // บรรทัดบน (โชว์เสมอ): ชื่อ + สถานะ — พับไว้เพื่อประหยัดพื้นที่
+    const top = document.createElement('div');
+    top.className = 'mtop';
+    top.innerHTML =
+      '<span class="caret">▸</span>' +
       '<span class="dot" style="background:'+pinColor+'"></span>' +
-      '<div><div class="nm">'+esc(m.name)+(isMe?' <span style="color:#ffd54f">(ฉัน)</span>':'')+'</div>' +
-      '<div class="meta">'+metaLine+'</div>' +
-      tgtLine + timeLine + '</div>' +
+      '<span class="nm">'+esc(m.name)+(isMe?' <span style="color:#ffd54f">(ฉัน)</span>':'')+'</span>' +
       '<span class="spacer"></span>' +
-      '<span class="pill '+pillClass+'">'+pillText+'</span>';
-    if(hasLoc && !left) row.onclick = ()=>{
+      '<span class="pill '+pillClass+'">'+pillText+'</span>' +
+      ((hasLoc && !left) ? '<span class="loc" title="ไปที่ตำแหน่งบนแผนที่">🎯</span>' : '');
+
+    // รายละเอียด (ซ่อนไว้ แตะเพื่อกาง)
+    const detail = document.createElement('div');
+    detail.className = 'mdetail';
+    detail.innerHTML = '<div class="meta">'+metaLine+'</div>' + tgtLine + timeLine;
+
+    row.appendChild(top); row.appendChild(detail);
+
+    // แตะแถว → พับ/กางรายละเอียด
+    top.onclick = (ev)=>{
+      if(ev.target.classList.contains('loc')) return;
+      expanded[m.name] = row.classList.toggle('open');
+    };
+    // ปุ่ม 🎯 → ไปที่ตำแหน่งบนแผนที่ + แสดงข้อมูล
+    const locBtn = top.querySelector('.loc');
+    if(locBtn) locBtn.onclick = (ev)=>{
+      ev.stopPropagation();
       followMe=false; map.setView([m.lat,m.lng], 17);
-      if(markers[m.name]) markers[m.name].openPopup();   // แสดงข้อมูล + ระยะห่างจากเรา
+      if(markers[m.name]) markers[m.name].openPopup();
     };
     listEl.appendChild(row);
   });
@@ -634,6 +662,11 @@ document.getElementById('sosAckBtn').onclick = ()=>{
   document.getElementById('sosOverlay').classList.remove('show');
   document.getElementById('sosBanner').style.display = 'none';
   stopVib();
+};
+
+/* ---------- แตะแถบจับด้านบน → ย่อ/ขยายแผงรายชื่อ (ประหยัดพื้นที่แผนที่) ---------- */
+document.getElementById('grip').onclick = ()=>{
+  document.getElementById('panel').classList.toggle('min');
 };
 
 /* ---------- ปุ่มสถานะ ---------- */
