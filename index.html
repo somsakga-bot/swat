@@ -192,34 +192,42 @@ function initMap(){
 
 /* ---------- GPS ---------- */
 function startGPS(){
+  setGps(false);
   navigator.geolocation.watchPosition(p=>{
     me.lat = p.coords.latitude;
     me.lng = p.coords.longitude;
     me.accuracy = Math.round(p.coords.accuracy || 0);
-    document.getElementById('myAcc').textContent =
-      'ความแม่นยำ ±' + me.accuracy + ' ม.' + (me.accuracy>50 ? ' (สัญญาณอ่อน)' : '');
+    setGps(true);
     if(followMe && map){ map.setView([me.lat, me.lng]); }
   }, e=>{
-    document.getElementById('myAcc').textContent = 'เปิด GPS ไม่สำเร็จ: ' + e.message;
+    setGps(false, e.message);
   }, { enableHighAccuracy:true, maximumAge:3000, timeout:15000 });
 }
 
 /* ---------- วนส่งตำแหน่งและดึงของทุกนาย ---------- */
 async function loop(){
-  if(me.lat == null) return;   // รอ GPS จับตำแหน่งก่อน
   try{
-    const res = await fetch(API_URL, {
-      method:'POST',
-      headers:{'Content-Type':'text/plain;charset=utf-8'},
-      body: JSON.stringify({
-        action:'update', code:me.code, name:me.name,
-        lat:me.lat, lng:me.lng, accuracy:me.accuracy, status:me.status
-      })
-    });
-    const data = await res.json();
-    if(data.ok) render(data);
+    let data;
+    if(me.lat != null){
+      // มี GPS แล้ว → ส่งตำแหน่งเรา แล้วรับตำแหน่งทุกนายกลับมา
+      const res = await fetch(API_URL, {
+        method:'POST',
+        headers:{'Content-Type':'text/plain;charset=utf-8'},
+        body: JSON.stringify({
+          action:'update', code:me.code, name:me.name,
+          lat:me.lat, lng:me.lng, accuracy:me.accuracy, status:me.status
+        })
+      });
+      data = await res.json();
+    }else{
+      // ยังไม่มี GPS ของเรา → ขอดูตำแหน่งเพื่อนไปก่อน
+      const res = await fetch(API_URL + '?action=list&code=' + encodeURIComponent(me.code));
+      data = await res.json();
+    }
+    if(data && data.ok){ setNet(true); render(data); }
+    else { setNet(false, (data && data.error) || 'เซิร์ฟเวอร์ปฏิเสธ'); }
   }catch(err){
-    document.getElementById('myAcc').textContent = '⚠️ เชื่อมต่อเซิร์ฟเวอร์ไม่ได้ กำลังลองใหม่...';
+    setNet(false, 'ติดต่อเซิร์ฟเวอร์ไม่ได้');
   }
 }
 
@@ -373,6 +381,17 @@ async function keepAwake(){
     });
   }catch(e){}
 }
+
+/* ---------- แถบสถานะ GPS / เซิร์ฟเวอร์ ---------- */
+let netOk=false, gpsOk=false, lastErr='';
+function refreshStatus(){
+  const g = gpsOk ? ('GPS ±'+me.accuracy+'ม.'+(me.accuracy>50?' (อ่อน)':'')) : '📡 GPS: รอสัญญาณ';
+  const n = netOk ? 'เซิร์ฟเวอร์ ✓' : ('⚠️ เซิร์ฟเวอร์ ✗'+(lastErr?(' '+lastErr):''));
+  var el = document.getElementById('myAcc');
+  if(el) el.textContent = g + ' • ' + n;
+}
+function setNet(ok,err){ netOk=ok; lastErr=err||''; refreshStatus(); }
+function setGps(ok,err){ gpsOk=ok; if(err) lastErr=err; refreshStatus(); }
 
 /* ---------- ยูทิลิตี้ ---------- */
 function esc(s){ return String(s).replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
