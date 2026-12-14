@@ -286,6 +286,10 @@ document.getElementById('loginForm').addEventListener('submit', e=>{ e.preventDe
 document.getElementById('inCode').addEventListener('keydown', e=>{
   if(e.key === 'Enter'){ e.preventDefault(); document.getElementById('inName').focus(); }
 });
+// ป้อนรหัสครบ 6 ตัว → ย้ายเคอร์เซอร์ไปช่องชื่ออัตโนมัติ
+document.getElementById('inCode').addEventListener('input', e=>{
+  if(e.target.value.trim().length >= 6) document.getElementById('inName').focus();
+});
 
 function join(){
   const code = document.getElementById('inCode').value.trim();
@@ -381,7 +385,7 @@ function render(data){
   const members = data.members || [];
   const seen = {};
   const sosNames = [];
-  let online = 0;
+  let online = 0, total = 0;
   const listEl = document.getElementById('list');
   listEl.innerHTML = '';
 
@@ -397,32 +401,36 @@ function render(data){
   members.forEach((m, i)=>{
     seen[m.name] = true;
     const age = now - m.updatedAt;
-    const offline = age > OFFLINE_MS;             // ขาดการติดต่อจริง (เกิน 1 ชม.)
-    const idle    = age > STALE_MS && !offline;   // พักจอ/สัญญาณล่าช้า (ยังนับออนไลน์)
-    const fresh   = age <= STALE_MS;
+    const stalePos = age > STALE_MS;              // ตำแหน่งยังไม่อัปเดตเกิน 90 วิ (แต่ยังออนไลน์)
+    const fresh    = !stalePos;
     const isMe = (m.name === me.name);
-    const isSos = (m.status === 'ฉุกเฉิน') && !offline;
+    const isSos = (m.status === 'ฉุกเฉิน');       // ยังขอกำลังได้เสมอ
     const hasLoc = (m.lat != null && m.lng != null && isFinite(m.lat) && isFinite(m.lng));
     const left = !!m.leftAt;                      // ออกจากภารกิจแล้ว
-    if(!offline && !left) online++;               // นับออนไลน์จนถึง 1 ชม.
+    if(left){
+      // ออกจากภารกิจแล้ว → เอาออกจากแอปทันที (ข้อมูลยังอยู่ใน Google Sheet)
+      if(markers[m.name]){ map.removeLayer(markers[m.name]); delete markers[m.name]; }
+      if(trails[m.name]){ map.removeLayer(trails[m.name]); delete trails[m.name]; }
+      delete tracks[m.name];
+      return;
+    }
+    total++;
+    online++;   // อยู่ในภารกิจ = ออนไลน์เสมอ จนกว่าจะกดออกจากภารกิจ
 
     const trailColor = COLORS[i % COLORS.length];
     const initial = (m.name.replace(/[^ก-๙A-Za-z0-9]/g,'')[0] || '•');
 
-    // --- สีหมุดตามสถานะ: เขียว=ปกติ เหลือง=ระวัง แดง=SOS เทา=ขาดการติดต่อ ---
-    let pinColor = '#00c853';                 // เขียวสด = ปกติ/ออนไลน์
+    // --- สีหมุดตามสถานะ: เขียว=ออนไลน์ เหลือง=ระวัง แดง=SOS (ออนไลน์เสมอจนกว่าจะออก) ---
+    let pinColor = '#00c853';                 // เขียวสด = ออนไลน์
     if(m.status==='ฉุกเฉิน')      pinColor = '#d32f2f';   // แดง = SOS
     else if(m.status==='ระวัง')   pinColor = '#ffb300';   // เหลือง = ระวัง
-    if(idle && m.status==='ปกติ') pinColor = '#90a4ae';   // ฟ้าเทา = พักจอ (ยังออนไลน์)
-    if(offline)                   pinColor = '#6b7280';   // เทา = ขาดการติดต่อ
-    if(left)                      pinColor = '#6b7280';   // เทา = ออกจากภารกิจแล้ว
 
     // ระยะ/ทิศเทียบเป้าหมาย และการวาดหมุด/เส้นทาง ทำเฉพาะเมื่อมีพิกัด และยังไม่ออก
     let toTgt = '';
     if(hasLoc && !left){
       if(refWp){
         const dm = distance(refWp.lat, refWp.lng, m.lat, m.lng);
-        toTgt = Math.round(dm) + 'ม. ' + dir8(bearing(refWp.lat, refWp.lng, m.lat, m.lng));
+        toTgt = fmtDist(dm) + ' ' + dir8(bearing(refWp.lat, refWp.lng, m.lat, m.lng));
       }
       const html =
         '<div class="marker '+(isSos?'sosM':'')+'">' +
@@ -443,7 +451,7 @@ function render(data){
           '<b style="font-size:14px">'+esc(m.name)+(isMe?' (คุณ)':'')+'</b><br>' +
           'สถานะ: '+esc(m.status||'ปกติ')+'<br>' +
           '📍 ห่างจากคุณ: <b>'+dme+'</b><br>' +
-          (refWp ? ('🎯 ห่าง'+esc(refWp.label||refWp.type)+': '+Math.round(distance(refWp.lat,refWp.lng,m.lat,m.lng))+' ม.<br>') : '') +
+          (refWp ? ('🎯 ห่าง'+esc(refWp.label||refWp.type)+': '+fmtDist(distance(refWp.lat,refWp.lng,m.lat,m.lng))+'<br>') : '') +
           'ความแม่นยำ ±'+m.accuracy+' ม.<br>' +
           'อัปเดตล่าสุด: '+fmtAge(age)+'ที่แล้ว<br>' +
           '⏱ เข้า '+fmtDT(m.joinedAt)+(m.leftAt?(' · ออก '+fmtDT(m.leftAt)):'') +
@@ -475,24 +483,19 @@ function render(data){
     // --- รวบรวมผู้ขอกำลัง (เฉพาะคนอื่น ไม่นับตัวเอง) ---
     if(isSos && !isMe) sosNames.push(m.name);
 
-    // --- รายการด้านล่าง ---
+    // --- รายการด้านล่าง (ออนไลน์เสมอจนกว่าจะออกจากภารกิจ) ---
     let pillClass='ok', pillText='ออนไลน์';
-    if(left){ pillClass='stale'; pillText='ออกแล้ว'; }
-    else if(offline){ pillClass='stale'; pillText='ขาดการติดต่อ '+fmtAge(age); }
-    else if(m.status==='ฉุกเฉิน'){ pillClass='sos'; pillText='SOS'; }
-    else if(idle){ pillClass='warn'; pillText='พักจอ '+fmtAge(age); }
+    if(m.status==='ฉุกเฉิน'){ pillClass='sos'; pillText='SOS'; }
     else if(m.status==='ระวัง'){ pillClass='warn'; pillText='ระวัง'; }
 
     let metaLine, tgtLine = '';
-    if(left){
-      metaLine = '— ออกจากภารกิจแล้ว —';
-    }else if(hasLoc){
+    if(hasLoc){
       const dist = (me.lat!=null) ? ('ห่างฉัน '+fmtDist(distance(me.lat, me.lng, m.lat, m.lng))+' • ') : '';
-      metaLine = dist + '±' + m.accuracy + ' ม.';
+      metaLine = dist + '±' + m.accuracy + ' ม.' + (stalePos ? ' • ⏳ อัปเดต '+fmtAge(age)+'ที่แล้ว' : '');
       if(refWp){
-        const dm = Math.round(distance(refWp.lat, refWp.lng, m.lat, m.lng));
+        const dm = fmtDist(distance(refWp.lat, refWp.lng, m.lat, m.lng));
         const br = dir8(bearing(refWp.lat, refWp.lng, m.lat, m.lng));
-        tgtLine = '<div class="meta" style="color:#8ec5ff">◎ '+esc(refWp.label||refWp.type)+': '+dm+' ม. ทิศ '+br+'</div>';
+        tgtLine = '<div class="meta" style="color:#8ec5ff">◎ '+esc(refWp.label||refWp.type)+': '+dm+' ทิศ '+br+'</div>';
       }
     }else{
       metaLine = '📡 ยังไม่ระบุตำแหน่ง (รอ GPS)';
@@ -571,7 +574,7 @@ function render(data){
   });
 
   document.getElementById('onlineCount').textContent = online;
-  document.getElementById('totalCount').textContent = members.length;
+  document.getElementById('totalCount').textContent = total;
 
   handleSos(sosNames);
 }
