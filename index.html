@@ -789,11 +789,13 @@ async function adminLogin(){
 function renderAdmin(members){
   const box = document.getElementById('adminList');
   box.innerHTML = '';
-  if(!members.length){
-    box.innerHTML = '<div style="color:#9fb3cc;padding:14px 2px">ยังไม่มีสมาชิกในระบบ</div>';
+  // แสดงเฉพาะคนที่ยังอยู่ในภารกิจ — คนที่ออกแล้วถูกลบออกจากแอป (ข้อมูลยังอยู่ใน Google Sheet)
+  const active = (members || []).filter(m=> !m.leftAt);
+  if(!active.length){
+    box.innerHTML = '<div style="color:#9fb3cc;padding:14px 2px">ยังไม่มีสมาชิกที่อยู่ในภารกิจ</div>';
     return;
   }
-  members.forEach(m=>{
+  active.forEach(m=>{
     const row = document.createElement('div'); row.className = 'arow';
 
     const head = document.createElement('div'); head.className = 'ahead';
